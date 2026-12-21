@@ -39,6 +39,12 @@ app.post("/api/login", asyncRoute(async (req, res) => {
   return res.json({ token, user: { id: user._id, name: user.name, email: user.email } });
 }));
 
+app.get("/api/me", auth, asyncRoute(async (req, res) => {
+  const user = await User.findById(req.user.id);
+  if (!user) return res.status(404).json({ error: "User account not found." });
+  return res.json({ id: user._id, name: user.name, email: user.email });
+}));
+
 app.get("/api/docs", auth, asyncRoute(async (req, res) => {
   const docs = await Doc.find({ user: req.user.id }).sort({ updatedAt: -1 });
   return res.json(docs);
