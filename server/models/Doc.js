@@ -1,11 +1,9 @@
 const mongoose = require("mongoose");
-
-const DocSchema = new mongoose.Schema({
-  title: String,
-  content: String,
-  summary: String,
-  tags: [String],
-  user: String
-});
-
-module.exports = mongoose.model("Doc", DocSchema);
+const docSchema = new mongoose.Schema({
+  title: { type: String, required: true, trim: true, maxlength: 160 },
+  content: { type: String, required: true, maxlength: 100000 },
+  summary: { type: String, default: "" },
+  tags: { type: [String], default: [] },
+  user: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true, index: true }
+}, { timestamps: true });
+module.exports = mongoose.models.Doc || mongoose.model("Doc", docSchema);
