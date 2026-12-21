@@ -1,133 +1,141 @@
-import React, { useState, useEffect } from "react";
+import React, { useEffect, useState } from "react";
 import axios from "axios";
 import AI from "./AI";
-const API = "http://localhost:5000/api";
+const API = (import.meta.env.VITE_API_URL || "http://localhost:5000/api").replace(/\/$/, "");
+
 export default function App() {
   const [user, setUser] = useState(null);
   const [email, setEmail] = useState("");
-  const [pass, setPass] = useState("");
+  const [name, setName] = useState("");
+  const [password, setPassword] = useState("");
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
   const [docs, setDocs] = useState([]);
   const [darkMode, setDarkMode] = useState(false);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+  const token = localStorage.getItem("token");
+  const headers = token ? { Authorization: "Bearer " + token } : {};
+
+  async function loadDocs(activeToken = token) {
+    if (!activeToken) return;
+    const response = await axios.get(API + "/docs", { headers: { Authorization: "Bearer " + activeToken } });
+    setDocs(response.data);
+  }
+
+  useEffect(() => {
+    const savedToken = localStorage.getItem("token");
+    if (!savedToken) return;
+    axios.get(API + "/me", { headers: { Authorization: "Bearer " + savedToken } })
+      .then(response => setUser(response.data))
+      .catch(() => { localStorage.removeItem("token"); setUser(null); });
+  }, []);
+
+  useEffect(() => {
+    if (user) loadDocs().catch(() => setError("Could not load your documents."));
+  }, [user]);
+
   async function login() {
+    setLoading(true); setError("");
     try {
-      const res = await axios.post(API + "/login", { email, password: pass });
-      localStorage.setItem("token", res.data.token);
-      setUser(res.data.user);
-    } catch {
-      alert("Login failed");
-    }
-  }
-  async function register() {
-    try {
-      await axios.post(API + "/register", {
-        name: email.split("@")[0],
-        email,
-        password: pass
-      });
-      login();
-    } catch {
-      alert("Register failed");
-    }
-  }
-  async function loadDocs() {
-    const token = localStorage.getItem("token");
-    try {
-      const res = await axios.get(API + "/docs", { headers: { Authorization: `Bearer ${token}` } });
-      setDocs(res.data);
+      const response = await axios.post(API + "/login", { email, password });
+      localStorage.setItem("token", response.data.token);
+      setUser(response.data.user); setPassword("");
     } catch (err) {
-      console.log(err);
-    }
+      setError(err.response?.data?.error || "Login failed. Check your details and try again.");
+    } finally { setLoading(false); }
   }
-  async function createDoc() {
-    const token = localStorage.getItem("token");
-    if (!title || !content) return alert("Title and Content required");
+
+  async function register() {
+    setLoading(true); setError("");
     try {
-      await axios.post(API + "/docs", { title, content }, { headers: { Authorization: `Bearer ${token}` } });
-      setTitle("");
-      setContent("");
-      loadDocs();
-    } catch {
-      alert("Failed to create doc");
+      await axios.post(API + "/register", { name, email, password });
+      const response = await axios.post(API + "/login", { email, password });
+      localStorage.setItem("token", response.data.token);
+      setUser(response.data.user); setPassword("");
+    } catch (err) {
+      setError(err.response?.data?.error || "Registration failed. Please try again.");
+    } finally { setLoading(false); }
+  }
+
+  async function createDoc() {
+    setError("");
+    if (!title.trim() || !content.trim()) return setError("Enter both a title and document content.");
+    setLoading(true);
+    try {
+      await axios.post(API + "/docs", { title, content }, { headers });
+      setTitle(""); setContent(""); await loadDocs();
+    } catch (err) {
+      setError(err.response?.data?.error || "Could not save the document.");
+    } finally { setLoading(false); }
+  }
+
+  async function deleteDoc(id) {
+    setError("");
+    try {
+      await axios.delete(API + "/docs/" + id, { headers });
+      setDocs(current => current.filter(doc => doc._id !== id));
+    } catch (err) {
+      setError(err.response?.data?.error || "Could not delete the document.");
     }
   }
-  useEffect(() => { if (user) loadDocs(); }, [user]);
-  const themeClass = darkMode ? "dark" : "light";
-  if (!user)
-    return (
-      <div style={{ ...styles.container, background: darkMode ? "#1a1a2e" : "#f0f2f5" }}>
-        <h1 style={{ ...styles.header, color: darkMode ? "#fff" : "#222" }}>AI Knowledge Hub</h1>
-        <input style={styles.input(darkMode)} placeholder="Email" value={email} onChange={e => setEmail(e.target.value)} />
-        <input style={styles.input(darkMode)} placeholder="Password" type="password" value={pass} onChange={e => setPass(e.target.value)} />
-        <div>
-          <button style={styles.btn} onClick={login}>Login</button>
-          <button style={styles.btn} onClick={register}>Register</button>
-        </div>
-        <button style={styles.toggle} onClick={() => setDarkMode(!darkMode)}>
-          Toggle {darkMode ? "Light" : "Dark"} Mode
-        </button>
-      </div>
-    );
+
+  function logout() {
+    localStorage.removeItem("token");
+    setUser(null); setDocs([]); setError("");
+  }
+
+  const styles = {
+    page: { minHeight: "100vh", padding: 24, boxSizing: "border-box", background: darkMode ? "#111827" : "#f3f4f6", color: darkMode ? "#f9fafb" : "#111827", fontFamily: "Arial, sans-serif" },
+    panel: { maxWidth: 1000, margin: "0 auto 22px", padding: 24, borderRadius: 14, background: darkMode ? "#1f2937" : "#fff", boxShadow: "0 4px 18px rgba(0,0,0,.08)" },
+    field: { display: "block", boxSizing: "border-box", width: "100%", maxWidth: 560, padding: 12, margin: "10px 0", borderRadius: 8, border: "1px solid #9ca3af", background: darkMode ? "#374151" : "#fff", color: darkMode ? "#fff" : "#111827" },
+    button: { padding: "10px 16px", margin: "6px 8px 6px 0", border: 0, borderRadius: 8, background: "#4f46e5", color: "#fff", cursor: "pointer" },
+    muted: { color: darkMode ? "#d1d5db" : "#4b5563" }
+  };
+
+  if (!user) return (
+    <main style={styles.page}>
+      <section style={{ ...styles.panel, maxWidth: 460, marginTop: "8vh" }}>
+        <h1>AI Knowledge Hub</h1>
+        <p style={styles.muted}>Your personal workspace for saving and finding useful documents.</p>
+        <input style={styles.field} aria-label="Name" placeholder="Name (for registration)" value={name} onChange={event => setName(event.target.value)} />
+        <input style={styles.field} aria-label="Email" placeholder="Email" type="email" value={email} onChange={event => setEmail(event.target.value)} />
+        <input style={styles.field} aria-label="Password" placeholder="Password (minimum 8 characters)" type="password" value={password} onChange={event => setPassword(event.target.value)} />
+        <button style={styles.button} disabled={loading} onClick={login}>Log in</button>
+        <button style={styles.button} disabled={loading} onClick={register}>Create account</button>
+        <button style={{ ...styles.button, background: "#6b7280" }} onClick={() => setDarkMode(value => !value)}>Toggle theme</button>
+        {error && <p role="alert" style={{ color: "#dc2626" }}>{error}</p>}
+      </section>
+    </main>
+  );
+
   return (
-    <div style={styles.appContainer(darkMode)}>
-      <header style={styles.appHeader}>
-        <h2>Welcome, {user.name}</h2>
-        <button style={styles.toggle} onClick={() => setDarkMode(!darkMode)}>
-          {darkMode ? "Light Mode" : "Dark Mode"}
-        </button>
+    <main style={styles.page}>
+      <header style={{ ...styles.panel, display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap" }}>
+        <div><h1>AI Knowledge Hub</h1><p style={styles.muted}>Welcome, {user.name}</p></div>
+        <div>
+          <button style={styles.button} onClick={() => setDarkMode(value => !value)}>Toggle theme</button>
+          <button style={{ ...styles.button, background: "#6b7280" }} onClick={logout}>Log out</button>
+        </div>
       </header>
-      {/* Create Doc */}
-      <section style={styles.section(darkMode)}>
-        <h3>Create New Document</h3>
-        <input style={styles.input(darkMode)} placeholder="Title" value={title} onChange={e => setTitle(e.target.value)} />
-        <textarea style={styles.textarea(darkMode)} placeholder="Content" value={content} onChange={e => setContent(e.target.value)} />
-        <button style={styles.btn} onClick={createDoc}>Add Document</button>
+      <section style={styles.panel}>
+        <h2>Create a document</h2>
+        <input style={styles.field} placeholder="Document title" value={title} onChange={event => setTitle(event.target.value)} />
+        <textarea style={{ ...styles.field, minHeight: 150 }} placeholder="Paste your notes or document content..." value={content} onChange={event => setContent(event.target.value)} />
+        <button style={styles.button} disabled={loading} onClick={createDoc}>Save document</button>
       </section>
-      {/* Your Docs */}
-      <section style={styles.section(darkMode)}>
-        <h3>Your Documents</h3>
-        <div style={styles.grid}>
-          {docs.map(d => (
-            <div key={d._id} style={styles.card(darkMode)}>
-              <h4>{d.title}</h4>
-              <p>{d.summary}</p>
-            </div>
-          ))}
+      <section style={styles.panel}>
+        <h2>Your documents ({docs.length})</h2>
+        {docs.length === 0 && <p style={styles.muted}>No documents yet. Add your first document above.</p>}
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))", gap: 14 }}>
+          {docs.map(doc => <article key={doc._id} style={{ padding: 16, borderRadius: 10, border: "1px solid #9ca3af" }}>
+            <h3>{doc.title}</h3><p style={styles.muted}>{doc.summary}</p>
+            <button style={{ ...styles.button, background: "#b91c1c" }} onClick={() => deleteDoc(doc._id)}>Delete</button>
+          </article>)}
         </div>
       </section>
-      {/* AI Section */}
-      <section style={styles.section(darkMode)}>
-        <AI token={localStorage.getItem("token")} />
-      </section>
-    </div>
+      <section style={styles.panel}><AI token={token} /></section>
+      {error && <p role="alert" style={{ ...styles.panel, color: "#dc2626" }}>{error}</p>}
+    </main>
   );
 }
-const styles = {
-  container: {
-    display: "flex", flexDirection: "column", justifyContent: "center", alignItems: "center",
-    height: "100vh", padding: 20, transition: "0.3s"
-  },
-  header: { fontSize: 36, marginBottom: 20 },
-  input: (dark) => ({
-    display: "block", width: 300, padding: 10, margin: "10px 0",
-    borderRadius: 8, border: "1px solid #ccc",
-    background: dark ? "#2c2c54" : "#fff", color: dark ? "#fff" : "#000"
-  }),
-  textarea: (dark) => ({ display: "block", width: 300, padding: 10, margin: "10px 0", borderRadius: 8, border: "1px solid #ccc", height: 80, background: dark ? "#2c2c54" : "#fff", color: dark ? "#fff" : "#000" }),
-  btn: {
-    padding: "10px 20px", margin: "10px 5px 0 0", border: "none", borderRadius: 8,
-    background: "linear-gradient(45deg, #6a11cb, #2575fc)", color: "#fff", cursor: "pointer",
-    transition: "0.3s"
-  },
-  toggle: { marginTop: 15, padding: "6px 12px", cursor: "pointer", borderRadius: 5, border: "1px solid #888", background: "#eee" },
-  appContainer: (dark) => ({ maxWidth: 1000, margin: "20px auto", padding: 20, fontFamily: "Arial, sans-serif", background: dark ? "#121212" : "#f4f4f9", color: dark ? "#fff" : "#222", transition: "0.3s" }),
-  appHeader: { display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 30 },
-  section: (dark) => ({ marginBottom: 40, padding: 25, borderRadius: 15, background: dark ? "#1a1a2e" : "#fff", boxShadow: "0 5px 15px rgba(0,0,0,0.1)", transition: "0.3s" }),
-  grid: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(250px, 1fr))", gap: 20 },
-  card: (dark) => ({
-    padding: 20, borderRadius: 12, background: dark ? "#2c2c54" : "#f9f9f9",
-    boxShadow: "0 5px 10px rgba(0,0,0,0.1)", transition: "0.3s",
-    cursor: "pointer", hover: { transform: "scale(1.03)" }
-  })
-};
